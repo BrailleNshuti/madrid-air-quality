@@ -1,0 +1,8 @@
+*
+!requirements.txt
+!pipeline.py
+!audit.py
+!test_pipeline.py
+!data/
+data/*
+!data/madrid-2024.zip
