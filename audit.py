@@ -6,13 +6,14 @@ import csv
 import io
 from zipfile import ZipFile
 
-from pipeline import ARCHIVE, SLOT_FIELDS
+from pipeline import SLOT_FIELDS
 
 
-def check(db, actual_report):
+def check(db, actual_report, snapshot):
     expected = {}
     nitrogen = defaultdict(list)
-    with ZipFile(ARCHIVE) as archive:
+    # Parse the same verified immutable bytes independently, by position.
+    with ZipFile(io.BytesIO(snapshot)) as archive:
         for name in sorted(archive.namelist()):
             if not name.endswith("_mo24.csv"):
                 continue

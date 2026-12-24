@@ -1,3 +1,4 @@
+import copy
 import tempfile
 import unittest
 from pathlib import Path
@@ -78,6 +79,36 @@ class SecondSensorTest(unittest.TestCase):
                 store(database, lambda operation: operation(), self.fixture(HEADER + GOOD + GOOD.replace("60.0", "bad"), folder))
             with self.assertRaisesRegex(ValueError, "Unexpected existing"):
                 store(database, lambda operation: operation(), self.fixture(HEADER + GOOD, folder))
+
+
+    def test_typed_synthetic_readback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.fixture(HEADER + GOOD, folder)
+            expected = next(iter(load_noise(path).values()))
+            class Collection:
+                def __init__(self, change):
+                    self.change = change
+                    self.written = False
+                def find(self, query):
+                    if not self.written:
+                        return []
+                    doc = copy.deepcopy(expected)
+                    if self.change == "flag":
+                        doc["synthetic"] = 1
+                    elif self.change == "battery":
+                        doc["payload"]["battery_pct"] = 90.0
+                    return [doc]
+                def bulk_write(self, *args, **kwargs):
+                    self.written = True
+            for change in (None, "flag", "battery"):
+                database = SimpleNamespace(extras=Collection(change))
+                with self.subTest(change=change):
+                    if change is None:
+                        self.assertEqual(store(database, lambda operation: operation(), path),
+                                         "Verified 1 synthetic noise records")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "Synthetic sensor readback differs"):
+                            store(database, lambda operation: operation(), path)
 
 
 if __name__ == "__main__":

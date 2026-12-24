@@ -90,6 +90,8 @@ def store(db, retry, path=NOISE_FILE):
     retry(lambda: collection.bulk_write(
         [ReplaceOne({"_id": key, "kind": KIND}, doc, upsert=True) for key, doc in expected.items()], ordered=False))
     found = {doc["_id"]: doc for doc in retry(lambda: list(collection.find({"kind": KIND})))}
-    if found != expected:
+    if (found != expected or any(type(doc["synthetic"]) is not bool
+                                 or type(doc["payload"]["battery_pct"]) is not int
+                                 for doc in found.values())):
         raise ValueError("Synthetic sensor readback differs")
     return f"Verified {len(expected)} synthetic noise records"
