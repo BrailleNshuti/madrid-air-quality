@@ -1,0 +1,6 @@
+# Preserve reviewed source/data/test bytes across checkout configurations.
+* -text
+*.zip binary
+.gitattributes text eol=lf
+README.md text eol=lf
+VALIDATION.md text eol=lf

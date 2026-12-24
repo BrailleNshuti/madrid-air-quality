@@ -2,7 +2,10 @@
 !requirements.txt
 !pipeline.py
 !audit.py
+!sensors.py
 !test_pipeline.py
+!test_sensors.py
 !data/
 data/*
 !data/madrid-2024.zip
+!data/synthetic-noise.csv

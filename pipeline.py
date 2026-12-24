@@ -21,11 +21,18 @@ MONTHS = ("ene", "feb", "mar", "abr", "may", "jun")
 EXPECTED = 558_528
 BATCH_SIZE = 2000
 MANIFEST = {"_id": "madrid-h1", "sha256": SHA256, "model": 1}
+SLOT_FIELDS = {"_id", "point", "station", "metric", "date", "slot", "value", "flag", "unit", "payload"}
+
+
+def verify_archive():
+    # Reject an unavailable or changed input before modifying a completed manifest.
+    with ARCHIVE.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != SHA256:
+            raise ValueError("Archive checksum mismatch")
 
 
 def source():
-    if hashlib.file_digest(ARCHIVE.open("rb"), "sha256").hexdigest() != SHA256:
-        raise ValueError("Archive checksum mismatch")
+    verify_archive()
     with ZipFile(ARCHIVE) as archive:
         for month in MONTHS:
             with io.TextIOWrapper(archive.open(f"Anio24/{month}_mo24.csv"), encoding="utf-8-sig") as file:
@@ -53,6 +60,8 @@ def summarize(rows):
     for row in rows:
         day = groups[row["station"], row["date"]]
         slot = row["slot"]
+        if type(slot) is not int or not 1 <= slot <= 24 or row["flag"] not in {"V", "N"}:
+            raise ValueError(f"Invalid station hour: {row['station']} {row['date']} {slot}")
         if slot in day:
             raise ValueError(f"Overlapping station hour: {row['station']} {row['date']} {slot}")
         day[slot] = row["value"] if row["flag"] == "V" else None
@@ -100,6 +109,7 @@ def retry(operation):
 def load(db, crash_after, pause_after):
     from pymongo import ReplaceOne
 
+    verify_archive()
     expected = {}
     batch = []
     batches = 0
@@ -139,14 +149,35 @@ def signature(row):
     return tuple(row[field] for field in ("point", "station", "metric", "date", "slot", "value", "flag", "unit"))
 
 
-def verify(db, expected):
-    count = 0
+def expected_source():
+    expected = {}
+    for row in source():
+        key = row["_id"]
+        if key in expected:
+            raise ValueError(f"Duplicate source key: {key}")
+        expected[key] = signature(row)
+    if len(expected) != EXPECTED:
+        raise ValueError(f"Unexpected source count: {len(expected)}")
+    return expected
+
+
+def verify(db, expected, collect_report=False):
+    # Verify the exact pinned document shape, typed values and unique IDs. When
+    # reporting, collect only fields needed from these same validated rows.
+    seen = set()
+    nitrogen = []
     for row in db.slots.find():
-        if expected.get(row["_id"]) != signature(row) or row["payload"] != {}:
-            raise ValueError(f"Readback differs at {row['_id']}")
-        count += 1
-    if count != len(expected):
-        raise ValueError(f"Readback count differs: {count}")
+        key = row.get("_id")
+        if (set(row) != SLOT_FIELDS or key in seen or key not in expected
+                or type(row["slot"]) is not int or type(row["metric"]) is not int
+                or expected[key] != signature(row) or row["payload"] != {}):
+            raise ValueError(f"Readback differs at {key}")
+        seen.add(key)
+        if collect_report and row["metric"] == 8:
+            nitrogen.append({field: row[field] for field in ("station", "date", "slot", "value", "flag")})
+    if len(seen) != len(expected):
+        raise ValueError(f"Readback count differs: {len(seen)}")
+    return nitrogen
 
 
 def require_complete(db):
@@ -161,27 +192,35 @@ def main():
     from pymongo.errors import PyMongoError
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["load", "report", "audit", "count"])
+    parser.add_argument("command", choices=["load", "report", "audit", "count", "demo-sensor"])
     parser.add_argument("--crash-after", type=int)
     parser.add_argument("--pause-after", type=int)
     args = parser.parse_args()
     try:
         with MongoClient("mongodb://mongo:27017", serverSelectionTimeoutMS=2000) as client:
             db = client.madrid
-            with lock(args.command == "load"):
+            with lock(args.command in ("load", "demo-sensor")):
                 if args.command == "load":
                     load(db, args.crash_after, args.pause_after)
+                elif args.command == "demo-sensor":
+                    from sensors import store
+                    print(store(db, retry))
                 elif args.command == "count":
                     print(db.slots.count_documents({}))
                 else:
                     require_complete(db)
-                    report = list(summarize(db.slots.find({"metric": 8})))
                     if args.command == "audit":
+                        # Verify the independent positional readback before evaluating the report.
+                        verify_archive()
+                        report = summarize(db.slots.find({"metric": 8}))
                         from audit import check
                         check(db, report)
                     else:
+                        # Completion alone does not establish current integrity.
+                        # Report only the actual rows captured during verified readback.
+                        report = list(summarize(verify(db, expected_source(), True)))
                         print(json.dumps(report, indent=2))
-    except (OSError, ValueError, RuntimeError, PyMongoError) as error:
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, PyMongoError) as error:
         print(error, file=sys.stderr)
         return 2
     return 0

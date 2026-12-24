@@ -1,6 +1,6 @@
 services:
   mongo:
-    image: mongo:8.0.17
+    image: mongo:8.0.17@sha256:9814652e33f0cf8b9fddea8b46dfc9d8e19b130dcfdd7b510ca58bb0d40c8b71
     volumes:
       - database:/data/db
     healthcheck:
@@ -20,3 +20,7 @@ volumes:
   database:
   locks:
 
+
+networks:
+  default:
+    internal: true
