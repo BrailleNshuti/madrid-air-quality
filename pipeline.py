@@ -59,6 +59,11 @@ def source(snapshot=None):
 
 
 def summarize(rows):
+    """Aggregate verified NO2 rows in the pinned local date/hour-slot range.
+
+    Callers select metric 8 and validate source readback before aggregation;
+    this is not a generic validator of arbitrary metrics, stations or dates.
+    """
     groups = defaultdict(dict)
     for row in rows:
         day = groups[row["station"], row["date"]]

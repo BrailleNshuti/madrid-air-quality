@@ -1,6 +1,6 @@
 # Validation and reproducibility
 
-24 December 2026 — validation snapshot for this version’s unchanged executable source and data. A full real-archive run was completed on one Windows Docker Desktop host using Linux containers, Docker 29.9.3, Compose 5.7.0, PowerShell 7.7.0, Python 3.12.12 and MongoDB 8.0.17. Packages PyMongo 4.15.5 and dnspython 2.9.2 were installed in a fresh app build; base layers were cached. Installation can require internet access. This is not a second-machine, offline or production deployment claim.
+24 December 2026 - full native validation snapshot recorded at [release R3 (`0af5161`)](https://github.com/BrailleNshuti/madrid-air-quality/tree/0af5161334359c3361a9617d529600ecec625764). A full real-archive run was completed on one Windows Docker Desktop host using Linux containers, Docker 29.9.3, Compose 5.7.0, PowerShell 7.7.0, Python 3.12.12 and MongoDB 8.0.17. Packages PyMongo 4.15.5 and dnspython 2.9.2 were installed in a fresh app build; base layers were cached. Installation can require internet access. This is not a second-machine, offline or production deployment claim.
 
 ## Reproduce
 
@@ -31,9 +31,22 @@ The full run exited 0. The independent audit parses the original archive positio
 
 After the first public version, a separate private regression harness exercised real MongoDB cursor loss during a loader readback, report and full independent audit. A controlled stop/start between the first report batch (101 documents) and the next cursor batch recovered with exactly the original report. Scratch-file replacement between checksum and ZIP parsing preserved the verified archive snapshot for load, report and independent audit. A malformed persisted manifest and a deliberately injected synthetic type mismatch were both refused. A deterministic clock verifies that no new retry starts at or after 90 seconds; this is a reconnect retry budget, not a hard per-operation latency timeout. The clean full-archive report matched an independent rational-arithmetic oracle for every one of the 4,368 station-days and the preceding public version's report. These additional private fault-injection checks are not part of the repository's standard recovery script; that script and the 17 unit tests are executable as documented above.
 
-## Tested file integrity
+## Lightweight unit workflow (portfolio review)
 
-SHA-256 of exact file bytes for the executable/data/configuration and preserved historical evidence below. Text-only README/validation additions are not part of this runtime hash list; checkout attributes preserve the reviewed bytes.
+The current unit suite retains the 17 tests from R3 and adds one supported reporting-boundary test: source-verified rows from another pollutant at the same station/date/hour cannot enter the NO2-only summarizer. The summarizer's contract is now explicitly documented; its behavior is unchanged.
+
+The following commands passed locally with all **18 tests** and no access to a running database from the test container. The initial build pulls the pinned Python image and installs version-pinned Python packages if needed; the archive is already bundled. The build is not fully offline. `--load` makes the test image available to Docker, while `--pull never` and `--network none` prevent network-dependent execution in the test step.
+
+```sh
+docker build --load --pull --tag madrid-unit-ci .
+docker run --rm --pull never --network none --entrypoint python madrid-unit-ci -m unittest -v
+```
+
+[The unit workflow](.github/workflows/unit.yml) uses this path on normal pushes and pull requests with read-only repository permissions, a pinned checkout action and no persisted checkout credentials. Its hosted result is separate from this local check. The full native MongoDB recovery evidence above remains the exact earlier R3 run; the documentation, helper docstring and additional unit check do not constitute a new full integration run.
+
+## Historical R3 integration-run file integrity
+
+SHA-256 of exact file bytes at the preceding R3 release linked above, for the executable/data/configuration and preserved historical evidence. The following hashes intentionally remain tied to that native run. The current review changes `pipeline.py` only by a docstring and `test_pipeline.py` by one boundary test; their earlier hashes below are not current-file assertions. Checkout attributes preserve reviewed bytes.
 
 ```text
 d5d47ae12fb0ac2e5697af9d0c0708c6d9d17d2a26d60bd39bbb1aa1ad3e4516  .dockerignore

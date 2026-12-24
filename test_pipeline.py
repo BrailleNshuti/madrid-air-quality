@@ -50,6 +50,26 @@ class ReportingTest(unittest.TestCase):
             with self.subTest(rows=len(rows)), self.assertRaises(ValueError):
                 verify(database(rows), expected)
 
+    def test_verified_reporting_boundary_excludes_other_metrics(self):
+        rows = [
+            {"_id": f"no2:2024-01-01:{hour:02}", "point": "no2", "station": "1",
+             "metric": 8, "date": "2024-01-01", "slot": hour, "value": "1.25",
+             "flag": "V", "unit": "ug/m3", "payload": {}}
+            for hour in range(1, 19)
+        ]
+        # Another pollutant at the same station/date/hour must not reach the
+        # NO2-only summarizer, even though its raw record is source-verified.
+        rows.append(dict(rows[0], _id="other:2024-01-01:01", point="other",
+                         metric=7, value="999", unit=None))
+        expected = {row["_id"]: pipeline.signature(row) for row in rows}
+        db = SimpleNamespace(slots=SimpleNamespace(find=lambda: iter(rows)))
+        nitrogen = verify(db, expected, True)
+        self.assertEqual(len(nitrogen), 18)
+        report = {(row["station"], row["date"]): row for row in summarize(nitrogen)}
+        self.assertEqual(report["1", "2024-01-01"]["valid_hours"], 18)
+        self.assertEqual(report["1", "2024-01-01"]["mean"], "1.250000")
+        self.assertEqual(report["1", "2024-01-01"]["status"], "ok")
+
     def test_archive_rejected_before_database_access(self):
         class NoDatabaseAccess:
             def __getattr__(self, _):
